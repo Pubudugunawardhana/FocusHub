@@ -26,6 +26,7 @@ YouTube learning collections and shareable link bundles in one Next.js app. No s
 ### 📺 YouTube Collections
 - **Smart collections**: icons and categories are filled in automatically from video titles
 - **Add by URL**: video details come from the YouTube Data API v3, with an oEmbed fallback
+- **Import whole playlists**: paste a playlist link (or a video opened from a playlist) to add every video in order, skipping ones already in the collection
 - **Track progress**: each video is To Watch, Watching or Watched, and every collection shows a progress bar
 - **Study mode**: embedded player, drag-and-drop ordering, and Smart Notes with clickable timestamps
 
@@ -106,7 +107,7 @@ Open **http://localhost:3000** and create an account.
 | `DATABASE_URL` | ✅ | Neon **pooled** connection (`-pooler` host), used by the app |
 | `DATABASE_URL_UNPOOLED` | ✅ | Neon **direct** connection, used by `prisma migrate` |
 | `AUTH_SECRET` | ✅ | Signs session cookies and bundle unlock cookies |
-| `YOUTUBE_API_KEY` | ➖ | Optional. Without it, video duration shows as `00:00` |
+| `YOUTUBE_API_KEY` | ➖ | Optional but recommended. Without it, single videos show duration `00:00` and playlist imports read the public playlist page (first ~100 videos). With it, playlists import up to 200 videos through the official API. |
 | `SMTP_HOST` `SMTP_PORT` `SMTP_USER` `SMTP_PASS` | 📧 | Needed for password reset emails (Mailtrap, Gmail app password, Resend, ...) |
 | `FROM_EMAIL` `FROM_NAME` | 📧 | Sender shown on password reset emails |
 

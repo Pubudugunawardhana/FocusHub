@@ -4,7 +4,7 @@ import { useEffect, useState, use, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import api, { apiError } from '@/lib/api';
-import { ArrowLeft, Plus, Trash2, Loader2, PlayCircle, CheckCircle2, PlaySquare, X, ChevronDown, Check, Heart, List, Search, FileText } from 'lucide-react';
+import { ArrowLeft, Plus, Trash2, Loader2, PlayCircle, CheckCircle2, PlaySquare, X, ChevronDown, Check, Heart, List, Search, FileText, ListVideo } from 'lucide-react';
 import { AppShell, LoadingScreen } from '@/components/app-shell';
 import { IconRenderer } from '@/lib/icons';
 import { DndContext, closestCenter, KeyboardSensor, PointerSensor, useSensor, useSensors, DragEndEvent } from '@dnd-kit/core';
@@ -13,6 +13,21 @@ import { SortableVideoCard } from '@/components/SortableVideoCard';
 import { SortableListItem } from '@/components/SortableListItem';
 import { SmartNotepad } from '@/components/SmartNotepad';
 import YouTube from 'react-youtube';
+import Toast from '@/components/Toast';
+
+/** What kind of YouTube link was pasted: a single video, a playlist, or a video opened from a playlist. */
+function detectLink(url: string): 'video' | 'playlist' | 'video-in-playlist' {
+  try {
+    const u = new URL(url.trim());
+    const list = u.searchParams.get('list');
+    const hasVideo = !!u.searchParams.get('v') || u.hostname.endsWith('youtu.be') || /\/(shorts|embed|live)\//.test(u.pathname);
+    if (list && hasVideo) return 'video-in-playlist';
+    if (list) return 'playlist';
+  } catch {
+    // not a full URL yet - treat as a plain video link
+  }
+  return 'video';
+}
 
 interface Video {
   id: string;
@@ -93,6 +108,8 @@ export default function CollectionDetail({ params }: { params: Promise<{ id: str
   const [showAddModal, setShowAddModal] = useState(false);
   const [newVideoUrl, setNewVideoUrl] = useState('');
   const [adding, setAdding] = useState(false);
+  const [wholePlaylist, setWholePlaylist] = useState(true);
+  const [toast, setToast] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [deleteModal, setDeleteModal] = useState<{ isOpen: boolean; type: 'collection' | 'video'; targetId?: string; title: string }>({ isOpen: false, type: 'collection', title: '' });
   const [playingVideoId, setPlayingVideoId] = useState<string | null>(null);
@@ -139,13 +156,22 @@ export default function CollectionDetail({ params }: { params: Promise<{ id: str
     setAdding(true);
     setError('');
     
+    const kind = detectLink(newVideoUrl);
+    const importPlaylist = kind === 'playlist' || (kind === 'video-in-playlist' && wholePlaylist);
+
     try {
-      await api.post('/videos', { url: newVideoUrl, collectionId: id });
+      if (importPlaylist) {
+        const { data } = await api.post('/videos/playlist', { url: newVideoUrl, collectionId: id });
+        const skipped = data.skipped > 0 ? ` · ${data.skipped} already in this collection` : '';
+        setToast(`Added ${data.added} video${data.added === 1 ? '' : 's'} from "${data.playlistTitle}"${skipped}`);
+      } else {
+        await api.post('/videos', { url: newVideoUrl, collectionId: id });
+      }
       setNewVideoUrl('');
       setShowAddModal(false);
-      await fetchData(); 
+      await fetchData();
     } catch (err) {
-      setError(apiError(err, 'Failed to add video. Check URL.'));
+      setError(apiError(err, importPlaylist ? 'Failed to import playlist. Check the link.' : 'Failed to add video. Check URL.'));
     } finally {
       setAdding(false);
     }
@@ -386,8 +412,8 @@ export default function CollectionDetail({ params }: { params: Promise<{ id: str
               <PlaySquare size={24} />
             </div>
             
-            <h2 className="text-xl font-bold text-zinc-900 dark:text-white mb-2">Add YouTube Video</h2>
-            <p className="text-sm text-zinc-500 dark:text-zinc-400 mb-6">Paste a YouTube link to add it to your collection.</p>
+            <h2 className="text-xl font-bold text-zinc-900 dark:text-white mb-2">Add from YouTube</h2>
+            <p className="text-sm text-zinc-500 dark:text-zinc-400 mb-6">Paste a video or playlist link to add it to your collection.</p>
             
             {error && (
               <div className="mb-6 p-4 rounded-xl bg-red-50 dark:bg-red-500/10 text-red-600 dark:text-red-400 text-sm border border-red-100 dark:border-red-500/20 flex items-start gap-3">
@@ -398,16 +424,49 @@ export default function CollectionDetail({ params }: { params: Promise<{ id: str
             
             <form onSubmit={handleAddVideo}>
               <div className="space-y-1.5 mb-8">
-                <label className="text-sm font-medium text-zinc-700 dark:text-zinc-300 ml-1">YouTube URL</label>
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-sm font-medium text-zinc-700 dark:text-zinc-300 ml-1">YouTube URL</label>
+                  {detectLink(newVideoUrl) === 'playlist' && (
+                    <span className="flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-md bg-brand-50 dark:bg-brand-500/10 text-brand-600 dark:text-brand-400 animate-fade-in">
+                      <ListVideo size={13} /> Playlist detected
+                    </span>
+                  )}
+                </div>
                 <input 
                   type="url" 
                   className="w-full bg-zinc-50 dark:bg-black border border-black/10 dark:border-white/10 text-zinc-900 dark:text-white text-sm rounded-xl px-4 py-3 outline-none focus:border-brand-500 dark:focus:border-brand-500 focus:ring-1 focus:ring-brand-500 transition-all duration-300 shadow-sm dark:shadow-inner" 
                   value={newVideoUrl}
                   onChange={(e) => setNewVideoUrl(e.target.value)}
-                  placeholder="https://youtube.com/watch?v=..."
+                  placeholder="youtube.com/watch?v=...  or  youtube.com/playlist?list=..."
                   autoFocus
                   required
                 />
+                {detectLink(newVideoUrl) === 'video-in-playlist' && (
+                  <div className="mt-3 animate-fade-in">
+                    <p className="text-xs text-zinc-500 dark:text-zinc-400 mb-2 ml-1">This video is part of a playlist. What do you want to add?</p>
+                    <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-zinc-100 dark:bg-zinc-900 border border-black/5 dark:border-white/5" role="radiogroup">
+                      {[
+                        { value: false, label: 'This video only' },
+                        { value: true, label: 'Whole playlist' },
+                      ].map((opt) => (
+                        <button
+                          key={opt.label}
+                          type="button"
+                          role="radio"
+                          aria-checked={wholePlaylist === opt.value}
+                          onClick={() => setWholePlaylist(opt.value)}
+                          className={`py-2 rounded-lg text-xs font-semibold transition-all ${
+                            wholePlaylist === opt.value
+                              ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white shadow-sm'
+                              : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
               <div className="flex gap-3">
                 <button 
@@ -422,17 +481,22 @@ export default function CollectionDetail({ params }: { params: Promise<{ id: str
                   className="flex-1 bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold rounded-xl px-4 py-3 transition-all flex items-center justify-center gap-2 shadow-md"
                   disabled={adding}
                 >
-                  {adding ? (
-                    <><Loader2 className="animate-spin" size={18} /> Adding...</>
-                  ) : (
-                    'Add Video'
-                  )}
+                  {(() => {
+                    const kind = detectLink(newVideoUrl);
+                    const playlistMode = kind === 'playlist' || (kind === 'video-in-playlist' && wholePlaylist);
+                    if (adding) {
+                      return <><Loader2 className="animate-spin" size={18} /> {playlistMode ? 'Importing playlist...' : 'Adding...'}</>;
+                    }
+                    return playlistMode ? 'Import Playlist' : 'Add Video';
+                  })()}
                 </button>
               </div>
             </form>
           </div>
         </div>
       )}
+
+      {toast && <Toast message={toast} type="success" duration={5000} onClose={() => setToast(null)} />}
 
       {/* Delete Confirmation Modal */}
       {deleteModal.isOpen && (
